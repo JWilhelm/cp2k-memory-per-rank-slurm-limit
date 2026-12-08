@@ -42,6 +42,7 @@ limit divided by the 16 ranks; part of it is already occupied when the line is p
 | a: alone on an exclusive node | `--exclusive --mem=0` | whole node | current CP2K master | - | not run yet (job waits in the queue) | [a_exclusive_node/master](runs/a_exclusive_node/master/) |
 | a: alone on an exclusive node | `--exclusive --mem=0` | whole node | with the fix | - | not run yet (job waits in the queue) | [a_exclusive_node/fix](runs/a_exclusive_node/fix/) |
 | b: shared node, limit 160 GB | `--mem=160G` | 10.0 | current CP2K master | 41.3 | finished, G0W0+SOC gap 1.978 eV | [b_shared_node_mem_160G/master](runs/b_shared_node_mem_160G/master/) |
+| b: shared node, limit 160 GB | `--mem=160G` | 10.0 | with the fix | 9.8 | finished, G0W0+SOC gap 1.978 eV | [b_shared_node_mem_160G/fix](runs/b_shared_node_mem_160G/fix/) |
 | b: shared node, limit 64 GB | `--mem=64G` | 4.0 | current CP2K master | 43.6 | killed by Slurm (out of memory) | [b_shared_node_mem_64G/master](runs/b_shared_node_mem_64G/master/) |
 | b: shared node, limit 64 GB | `--mem=64G` | 4.0 | with the fix | 3.4 | finished, G0W0+SOC gap 1.978 eV | [b_shared_node_mem_64G/fix](runs/b_shared_node_mem_64G/fix/) |
 | b: shared node, limit 48 GB | `--mem=48G` | 3.0 | current CP2K master | 46.1 | killed by Slurm (out of memory) | [b_shared_node_mem_48G/master](runs/b_shared_node_mem_48G/master/) |

@@ -1,0 +1,23 @@
+JobId=4706195 JobName=cg_b160_fix
+   NumNodes=1 NumCPUs=64 NumTasks=16 CPUs/Task=4 ReqB:S:C:T=0:0:*:*
+   ReqTRES=cpu=64,mem=160G,node=1,billing=64
+   AllocTRES=cpu=64,mem=160G,node=1,billing=64
+   MinCPUsNode=4 MinMemoryNode=160G MinTmpDiskNode=0
+   OverSubscribe=OK Contiguous=0 Licenses=(null) LicensesAlloc=(null) Network=(null)
+SLURM_CPUS_ON_NODE=64
+SLURM_MEM_PER_NODE=163840
+SLURM_NTASKS=16
+MemTotal:       791034000 kB
+MemAvailable:   694164768 kB
+/system.slice/slurmstepd.scope/job_4706195/step_batch/user/task_0 memory.max max memory.current 9834496
+/system.slice/slurmstepd.scope/job_4706195/step_batch/user memory.max 171798691840 memory.current 10899456
+/system.slice/slurmstepd.scope/job_4706195/step_batch memory.max max memory.current 12984320
+/system.slice/slurmstepd.scope/job_4706195 memory.max 171798691840 memory.current 15572992
+/system.slice/slurmstepd.scope memory.max max memory.current 148308545536
+/system.slice memory.max max memory.current 163009761280
+job memory.peak 88018284544 bytes
+oom_kill 0
+             4706195          RUNNING      0:0              00:07:14 
+       4706195.batch          RUNNING      0:0              00:07:14 
+      4706195.extern          RUNNING      0:0              00:07:14 
+           4706195.0        COMPLETED      0:0   5516352K   00:06:55 
