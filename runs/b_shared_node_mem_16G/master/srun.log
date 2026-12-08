@@ -1,0 +1,5 @@
+[2026-12-07T23:34:10.594] error: Detected 2 oom_kill events in StepId=4705385.0. Some of the step tasks have been OOM Killed.
+srun: error: cn1316: tasks 0-1: Out Of Memory
+srun: Terminating StepId=4705385.0
+[2026-12-07T23:34:10.707] error: *** STEP 4705385.0 ON cn1316 CANCELLED AT 2026-12-07T23:34:10 DUE TO TASK FAILURE ***
+srun exit code 1

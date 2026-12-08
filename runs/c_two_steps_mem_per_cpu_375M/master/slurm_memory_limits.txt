@@ -1,0 +1,24 @@
+JobId=4705388 JobName=cg_c375_master
+   NumNodes=1 NumCPUs=128 NumTasks=32 CPUs/Task=4 ReqB:S:C:T=0:0:*:*
+   ReqTRES=cpu=128,mem=48000M,node=1,billing=128
+   AllocTRES=cpu=128,mem=48000M,node=1,billing=128
+   MinCPUsNode=4 MinMemoryCPU=375M MinTmpDiskNode=0
+   OverSubscribe=OK Contiguous=0 Licenses=(null) LicensesAlloc=(null) Network=(null)
+SLURM_CPUS_ON_NODE=128
+SLURM_MEM_PER_CPU=375
+SLURM_NTASKS=32
+MemTotal:       791030244 kB
+MemAvailable:   753839564 kB
+/system.slice/slurmstepd.scope/job_4705388/step_batch/user/task_0 memory.max max memory.current 10330112
+/system.slice/slurmstepd.scope/job_4705388/step_batch/user memory.max 50331648000 memory.current 11771904
+/system.slice/slurmstepd.scope/job_4705388/step_batch memory.max max memory.current 13357056
+/system.slice/slurmstepd.scope/job_4705388 memory.max 50331648000 memory.current 16695296
+/system.slice/slurmstepd.scope memory.max max memory.current 3557507072
+/system.slice memory.max max memory.current 18567516160
+job memory.peak 39662465024 bytes
+oom_kill 10
+             4705388          RUNNING      0:0              00:04:32 
+       4705388.batch          RUNNING      0:0              00:04:32 
+      4705388.extern          RUNNING      0:0              00:04:32 
+           4705388.0    OUT_OF_MEMORY    0:125   2367024K   00:03:21 
+           4705388.1    OUT_OF_MEMORY    0:125   1931660K   00:04:14 

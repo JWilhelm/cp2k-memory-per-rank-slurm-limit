@@ -1,0 +1,542 @@
+diff --git a/docs/methods/properties/optical/bethe-salpeter.md b/docs/methods/properties/optical/bethe-salpeter.md
+index ab40ed0e9c..cb127f5e6e 100644
+--- a/docs/methods/properties/optical/bethe-salpeter.md
++++ b/docs/methods/properties/optical/bethe-salpeter.md
+@@ -660,7 +660,6 @@ A minimal input:
+     &GW
+       NUM_TIME_FREQ_POINTS 30
+       CUTOFF_RADIUS_RI 20.0
+-      MEMORY_PER_PROC 2
+     &END GW
+   &END BANDSTRUCTURE
+   &BSE
+@@ -681,8 +680,7 @@ the excitation energies of `PROPERTIES%BSE` and of `RI_RPA%GW%BSE` remains, whic
+ 
+ `PROPERTIES%BSE` transforms the three-center integrals to molecular orbitals in batches of RI atoms
+ that fit the memory [MEMORY_PER_PROC](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BSE.MEMORY_PER_PROC) leaves
+-per MPI rank after what the rank holds; by default the BSE detects that memory as the *GW* does for
+-its own [MEMORY_PER_PROC](#CP2K_INPUT.FORCE_EVAL.PROPERTIES.BANDSTRUCTURE.GW.MEMORY_PER_PROC). The
++per MPI rank after what the rank holds; by default the BSE detects that memory as the *GW* does. The
+ same remainder bounds the subspace of the iterative solver, and with `FULLDIAG` the memory of the
+ diagonalization is estimated before the *GW* starts and the run stops when it does not fit. The
+ output reports the memory per rank, what is left for each step, the largest batch and the number of
+diff --git a/src/base/machine.F b/src/base/machine.F
+index 2bec16e850..596ba98027 100644
+--- a/src/base/machine.F
++++ b/src/base/machine.F
+@@ -80,7 +80,7 @@ MODULE machine
+ 
+    PUBLIC :: m_walltime, m_timestamp, m_hostnm, m_flush, &
+              m_getcwd, m_getexe, m_getlog, m_getpid, m_procrun, m_abort, &
+-             m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_energy, &
++             m_chdir, m_mov, m_unlink, m_memory, m_memory_details, m_memory_cgroup, m_energy, &
+              m_cpuinfo, m_cpuid_static, m_cpuid, m_cpuid_name, &
+              m_cpuid_vlen, m_omp_get_stacksize, m_omp_trace_issues
+ 
+@@ -107,6 +107,18 @@ MODULE machine
+          IMPORT :: C_INT
+          INTEGER(C_INT) :: m_omp_trace_issues
+       END FUNCTION m_omp_trace_issues
++
++      ! **********************************************************************************************
++      !> \brief Memory limit of the control group (cgroup) of this process or of one of its parents,
++      !>        e.g. the memory a batch system grants a job on a shared node (see base/machine_memory.c).
++      !> \param left bytes left below the limit, -1 if no cgroup limits the memory
++      !> \param used bytes the limiting cgroup occupies
++      !> \param id number identifying the limiting cgroup: processes with the same id share the limit
++      ! **********************************************************************************************
++      SUBROUTINE m_memory_cgroup(left, used, id) BIND(C, name="m_memory_cgroup")
++         IMPORT :: C_INT64_T
++         INTEGER(KIND=C_INT64_T), INTENT(OUT) :: left, used, id
++      END SUBROUTINE m_memory_cgroup
+    END INTERFACE
+ 
+    ! Flushing is enabled by default because without it crash reports can get lost.
+diff --git a/src/base/machine_memory.c b/src/base/machine_memory.c
+index b3b09a29e9..24ce2581b1 100644
+--- a/src/base/machine_memory.c
++++ b/src/base/machine_memory.c
+@@ -6,6 +6,13 @@
+ /*----------------------------------------------------------------------------*/
+ #include <stdint.h>
+ 
++#if defined(__linux__)
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#endif
++
+ #if defined(__APPLE__)
+ #include <mach/mach.h>
+ #include <sys/sysctl.h>
+@@ -50,6 +57,119 @@ void m_memory_details_c(int64_t *total, int64_t *free_bytes,
+ #endif
+ }
+ 
++#if defined(__linux__)
++/*******************************************************************************
++ * \brief First integer of a one-line cgroup file such as memory.max, or the
++ *        integer that follows the given key in a file of "key value" lines such
++ *        as memory.stat. Returns -1 where the file or the key does not exist or
++ *        holds no number ("max" in memory.max: no limit).
++ ******************************************************************************/
++static int64_t read_cgroup_bytes(const char *dir, const char *file,
++                                 const char *key) {
++  char name[4400], line[256];
++  int64_t bytes = -1;
++  snprintf(name, sizeof(name), "%s/%s", dir, file);
++  FILE *stream = fopen(name, "r");
++  if (stream == NULL) {
++    return -1;
++  }
++  const size_t key_length = (key == NULL) ? 0 : strlen(key);
++  while (fgets(line, sizeof(line), stream) != NULL) {
++    if (key_length > 0 &&
++        (strncmp(line, key, key_length) != 0 || line[key_length] != ' ')) {
++      continue;
++    }
++    char *end = NULL;
++    const long long number = strtoll(line + key_length, &end, 10);
++    if (end != line + key_length) {
++      bytes = (int64_t)number;
++    }
++    break;
++  }
++  fclose(stream);
++  return bytes;
++}
++#endif
++
++/*******************************************************************************
++ * \brief Memory limit that the control group (cgroup) of this process, or one
++ *        of its parents, sets, e.g. the memory a batch system grants a job or
++ *        a job step on a node shared with other jobs. Of all levels from the
++ *        cgroup of the process up to the root, the one with the least memory
++ *        left decides. Handles cgroup v2 and the memory controller of v1.
++ * \param left  bytes left below the limit of that cgroup (limit minus used),
++ *              -1 if no cgroup limits the memory or the system has no cgroups
++ * \param used  bytes that cgroup occupies, without the file cache the kernel
++ *              gives back on demand (inactive_file)
++ * \param id    number identifying that cgroup on this node (inode of its
++ *              directory): processes with the same id share the limit
++ * \author Jan Wilhelm
++ ******************************************************************************/
++void m_memory_cgroup(int64_t *left, int64_t *used, int64_t *id) {
++  *left = -1;
++  *used = 0;
++  *id = 0;
++#if defined(__linux__)
++  // "0::<path>" (v2) or "<n>:<controllers incl. memory>:<path>" (v1)
++  char line[4096], path[4096] = "";
++  int is_v1 = 0;
++  FILE *stream = fopen("/proc/self/cgroup", "r");
++  if (stream == NULL) {
++    return;
++  }
++  while (!is_v1 && fgets(line, sizeof(line), stream) != NULL) {
++    line[strcspn(line, "\n")] = '\0';
++    char *controllers = strchr(line, ':');
++    char *path_in_line =
++        (controllers == NULL) ? NULL : strchr(controllers + 1, ':');
++    if (path_in_line == NULL) {
++      continue;
++    }
++    *path_in_line = '\0';
++    for (char *name = strtok(controllers + 1, ","); name != NULL;
++         name = strtok(NULL, ",")) {
++      is_v1 = is_v1 || strcmp(name, "memory") == 0;
++    }
++    if (is_v1 || controllers + 1 == path_in_line) {
++      strcpy(path, path_in_line + 1);
++    }
++  }
++  fclose(stream);
++
++  const char *mount = is_v1 ? "/sys/fs/cgroup/memory" : "/sys/fs/cgroup";
++  const char *limit_file = is_v1 ? "memory.limit_in_bytes" : "memory.max";
++  const char *usage_file = is_v1 ? "memory.usage_in_bytes" : "memory.current";
++  const char *cache_key = is_v1 ? "total_inactive_file" : "inactive_file";
++  const int64_t no_limit = INT64_MAX / 2; // v1 reports about 9.2e18 bytes
++
++  // from the cgroup of the process up to the root (empty path)
++  for (;;) {
++    char dir[4200];
++    snprintf(dir, sizeof(dir), "%s%s", mount, path);
++    const int64_t limit = read_cgroup_bytes(dir, limit_file, NULL);
++    const int64_t usage = read_cgroup_bytes(dir, usage_file, NULL);
++    struct stat dir_stat;
++    if (0 <= limit && limit < no_limit && 0 <= usage &&
++        stat(dir, &dir_stat) == 0) {
++      int64_t cache = read_cgroup_bytes(dir, "memory.stat", cache_key);
++      cache = (cache < 0) ? 0 : (cache > usage) ? usage : cache;
++      const int64_t left_here =
++          (limit > usage - cache) ? limit - (usage - cache) : 0;
++      if (*left < 0 || left_here < *left) {
++        *left = left_here;
++        *used = usage - cache;
++        *id = (int64_t)dir_stat.st_ino;
++      }
++    }
++    char *last_slash = strrchr(path, '/');
++    if (last_slash == NULL) {
++      break;
++    }
++    *last_slash = '\0';
++  }
++#endif
++}
++
+ #if defined(__cplusplus)
+ }
+ #endif
+diff --git a/src/gw_tensor_large_cell_gamma.F b/src/gw_tensor_large_cell_gamma.F
+index 97e15feb50..54b01992f7 100644
+--- a/src/gw_tensor_large_cell_gamma.F
++++ b/src/gw_tensor_large_cell_gamma.F
+@@ -585,10 +585,10 @@ CONTAINS
+                   REAL(bs_env%n_atom, KIND=dp)/REAL(bs_env%para_env_tensor%num_pe, KIND=dp)
+ 
+       ! a negative estimate is an unknown occupation (not kept)
+-      IF (0.0_dp <= memory_GB .AND. memory_GB <= store_3c_share_compressed*bs_env%input_memory_per_proc_GB) THEN
++      IF (0.0_dp <= memory_GB .AND. memory_GB <= store_3c_share_compressed*bs_env%memory_per_proc_GB) THEN
+          ALLOCATE (store%sets(n_intervals*bs_env%n_intervals_inner_loop_atoms))
+          store%uncompressed = (memory_GB <= store_3c_share_uncompressed* &
+-                               MIN(bs_env%input_memory_per_proc_GB, free_GB))
++                               MIN(bs_env%memory_per_proc_GB, free_GB))
+       END IF
+ 
+       CALL timestop(handle)
+diff --git a/src/gw_utils.F b/src/gw_utils.F
+index 3947a60c50..fb59f38f43 100644
+--- a/src/gw_utils.F
++++ b/src/gw_utils.F
+@@ -351,7 +351,6 @@ CONTAINS
+                       "metric is erfc(omega r)/r with omega = RI_CUTOFF_ATTENUATION")
+       END IF
+       CALL section_vals_val_get(chi_sec, "RI_CUTOFF_ATTENUATION", r_val=bs_env%ri_metric%omega)
+-      CALL section_vals_val_get(gw_sec, "MEMORY_PER_PROC", r_val=bs_env%input_memory_per_proc_GB)
+       CALL section_vals_val_get(gw_sec, "APPROX_KP_EXTRAPOL", l_val=bs_env%approx_kp_extrapol)
+       CALL section_vals_val_get(gw_sec, "SIZE_LATTICE_SUM", i_val=bs_env%size_lattice_sum_V)
+       CALL section_vals_val_get(gw_sec, "KPOINTS_W", i_vals=bs_env%nkp_grid_chi_eps_W_input)
+@@ -650,11 +649,8 @@ CONTAINS
+    END SUBROUTINE check_gw_input
+ 
+ ! **************************************************************************************************
+-!> \brief Determine memory per processor available for low-sclaing tensor GW routines.
+-!>
+-!>        MEMORY_PER_PROC = -1 (the default) : Automatically detect available memory from the system.
+-!>        MEMORY_PER_PROC > 0.0 : Override with user-defined value (in GB).
+-!>
++!> \brief Detect the memory per MPI process available for the low-scaling tensor GW routines:
++!>        the memory the process holds plus 80 percent of the free memory per MPI process.
+ !> \param bs_env ...
+ ! **************************************************************************************************
+    SUBROUTINE resolve_memory_per_proc(bs_env)
+@@ -669,34 +665,19 @@ CONTAINS
+ 
+       CALL timeset(routineN, handle)
+ 
+-      bs_env%auto_memory_per_proc = bs_env%input_memory_per_proc_GB <= 0.0_dp
+-
+-      IF (bs_env%auto_memory_per_proc) THEN
+-
+-         CALL mp_mem_avail_per_rank_GB(bs_env%para_env, mem_free_per_proc_GB)
+-         CALL mp_mem_used_per_rank_GB(bs_env%para_env, mem_occ_per_proc_GB)
+-
+-         ! detected_memory_fraction is a safety net on the detected free memory
+-         bs_env%input_memory_per_proc_GB = detected_memory_fraction*mem_free_per_proc_GB &
+-                                           + mem_occ_per_proc_GB
+-
+-         ! mp_mem_avail_per_rank_GB returns zero if the free memory cannot be detected
+-         IF (mem_free_per_proc_GB <= 0.0_dp) THEN
+-            bs_env%auto_memory_per_proc = .FALSE.
+-            bs_env%input_memory_per_proc_GB = fallback_memory_per_proc_GB
+-            CALL cp_warn(__LOCATION__, &
+-                         "Could not detect the available memory per MPI process. Falling back "// &
+-                         "to MEMORY_PER_PROC = 2 GB. Set MEMORY_PER_PROC in the GW section "// &
+-                         "explicitly for good performance.")
+-         END IF
++      CALL mp_mem_avail_per_rank_GB(bs_env%para_env, mem_free_per_proc_GB)
++      CALL mp_mem_used_per_rank_GB(bs_env%para_env, mem_occ_per_proc_GB)
+ 
+-      ELSE IF (bs_env%do_gw_ri_rs) THEN
++      ! detected_memory_fraction is a safety net on the detected free memory
++      bs_env%memory_per_proc_GB = detected_memory_fraction*mem_free_per_proc_GB &
++                                  + mem_occ_per_proc_GB
+ 
++      ! mp_mem_avail_per_rank_GB returns zero if the free memory cannot be detected
++      IF (mem_free_per_proc_GB <= 0.0_dp) THEN
++         bs_env%memory_per_proc_GB = fallback_memory_per_proc_GB
+          CALL cp_warn(__LOCATION__, &
+-                      "MEMORY_PER_PROC is set, but it is not used by this RI-RS GW code path, "// &
+-                      "which detects the available memory per MPI process automatically. The "// &
+-                      "keyword is ignored.")
+-
++                      "Could not detect the available memory per MPI process. Assuming 2 GB "// &
++                      "per MPI process.")
+       END IF
+ 
+       CALL timestop(handle)
+@@ -737,13 +718,8 @@ CONTAINS
+          WRITE (u, '(T2,A,ES27.1)') 'Input: Filter threshold for sparse tensor operations', &
+             bs_env%eps_filter
+          WRITE (u, "(T2,A,L55)") 'Input: Apply Hedin shift', bs_env%do_hedin_shift
+-         IF (bs_env%auto_memory_per_proc) THEN
+-            WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
+-               bs_env%input_memory_per_proc_GB, ' GB'
+-         ELSE
+-            WRITE (u, '(T2,A,F37.1,A)') 'Input: Available memory per MPI process', &
+-               bs_env%input_memory_per_proc_GB, ' GB'
+-         END IF
++         WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
++            bs_env%memory_per_proc_GB, ' GB'
+          IF (bs_env%do_gw_ri_rs) CALL print_gw_rirs_input(bs_env)
+          IF (bs_env%do_static_cohsex) THEN
+             IF (bs_env%do_gw_ri_rs) WRITE (u, '(A)') ' '
+@@ -1804,7 +1780,7 @@ CONTAINS
+       CALL mp_mem_used_per_rank_GB(bs_env%para_env, mem_occ_per_proc_GB)
+ 
+       ! number of processors per group that entirely stores the 3c integrals and does tensor ops
+-      avail_mem_per_proc_GB = bs_env%input_memory_per_proc_GB - mem_occ_per_proc_GB
++      avail_mem_per_proc_GB = bs_env%memory_per_proc_GB - mem_occ_per_proc_GB
+ 
+       ! careful: downconvering real to integer, 1.9 -> 1; thus add 1.0 for upconversion, 1.9 -> 2
+       bs_env%group_size_tensor = MAX(INT(mem_3c_GB/avail_mem_per_proc_GB + 1.0_dp), 1)
+@@ -1813,13 +1789,8 @@ CONTAINS
+          WRITE (u, FMT="(T2,A,I47)") "Number of cells for 3c integrals", nimages_3c
+          WRITE (u, FMT="(T2,A,I42)") "Number of cell pairs for 3c integrals", nimage_pairs_3c
+          WRITE (u, '(T2,A)') ''
+-         IF (bs_env%auto_memory_per_proc) THEN
+-            WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
+-               bs_env%input_memory_per_proc_GB, ' GB'
+-         ELSE
+-            WRITE (u, '(T2,A,F37.1,A)') 'Input: Available memory per MPI process', &
+-               bs_env%input_memory_per_proc_GB, ' GB'
+-         END IF
++         WRITE (u, '(T2,A,F34.1,A)') 'Detected: Available memory per MPI process', &
++            bs_env%memory_per_proc_GB, ' GB'
+          WRITE (u, '(T2,A,F35.1,A)') 'Used memory per MPI process before GW run', &
+             mem_occ_per_proc_GB, ' GB'
+          WRITE (u, '(T2,A,F44.1,A)') 'Memory of three-center integrals', mem_3c_GB, ' GB'
+@@ -1907,7 +1878,6 @@ CONTAINS
+          IF (bs_env%group_size_tensor > 1 .AND. bs_env%n_atom < 5) THEN
+             WRITE (u, '(T2,A)') 'The requested group size is > 1 which can lead to bad performance.'
+             WRITE (u, '(T2,A)') 'Using more memory per MPI process might improve performance.'
+-            WRITE (u, '(T2,A)') '(Also increase MEMORY_PER_PROC when using more memory per process.)'
+          END IF
+       END IF
+ 
+@@ -2854,20 +2824,20 @@ CONTAINS
+ 
+       INTEGER :: handle, i_ivl, IL_ivl, j_ivl, n_atom_per_IL_ivl, n_atom_per_ivl, n_intervals_i, &
+          n_intervals_inner_loop_atoms, n_intervals_j, u
+-      INTEGER(KIND=int_8)                                :: input_memory_per_proc
++      INTEGER(KIND=int_8)                                :: memory_per_proc
+ 
+       CALL timeset(routineN, handle)
+ 
+       ! heuristic parameter to prevent out of memory
+       bs_env%safety_factor_memory = 0.10_dp
+ 
+-      input_memory_per_proc = INT(bs_env%input_memory_per_proc_GB*1.0E9_dp, KIND=int_8)
++      memory_per_proc = INT(bs_env%memory_per_proc_GB*1.0E9_dp, KIND=int_8)
+ 
+       ! choose atomic range for λ ("i_atom"), ν ("j_atom") in
+       ! M_λνP(iτ) = sum_µ (µν|P) G^occ_µλ(i|τ|,k=0)
+       ! N_νλQ(iτ) = sum_σ (σλ|Q) G^vir_σν(i|τ|,k=0)
+       ! such that M and N fit into the memory
+-      n_atom_per_ivl = INT(SQRT(bs_env%safety_factor_memory*input_memory_per_proc &
++      n_atom_per_ivl = INT(SQRT(bs_env%safety_factor_memory*memory_per_proc &
+                                 *bs_env%group_size_tensor/24/bs_env%n_RI &
+                                 /SQRT(bs_env%occupation_3c_int)))/bs_env%max_AO_bf_per_atom
+ 
+@@ -2905,7 +2875,7 @@ CONTAINS
+       ! choose atomic range for µ and σ ("inner loop (IL) atom") in
+       ! M_λνP(iτ) = sum_µ (µν|P) G^occ_µλ(i|τ|,k=0)
+       ! N_νλQ(iτ) = sum_σ (σλ|Q) G^vir_σν(i|τ|,k=0)
+-      n_atom_per_IL_ivl = MIN(INT(bs_env%safety_factor_memory*input_memory_per_proc &
++      n_atom_per_IL_ivl = MIN(INT(bs_env%safety_factor_memory*memory_per_proc &
+                                   *bs_env%group_size_tensor/n_atom_per_ivl &
+                                   /bs_env%max_AO_bf_per_atom &
+                                   /bs_env%n_RI/8/SQRT(bs_env%occupation_3c_int) &
+diff --git a/src/input_cp2k_mp2.F b/src/input_cp2k_mp2.F
+index 59df55b39e..7c2d454c08 100644
+--- a/src/input_cp2k_mp2.F
++++ b/src/input_cp2k_mp2.F
+@@ -1523,8 +1523,8 @@ CONTAINS
+       CALL keyword_release(keyword)
+ 
+       CALL keyword_create(keyword, __LOCATION__, name="MEMORY_PER_PROC", &
+-                          description="Memory per MPI rank in GB available to the BSE, the counterpart of "// &
+-                          "MEMORY_PER_PROC in the GW section. -1: detected when the BSE first needs it, as the "// &
++                          description="Memory per MPI rank in GB available to the BSE. "// &
++                          "-1: detected when the BSE first needs it, as the "// &
+                           "memory the rank holds plus 80 percent of the free memory of the node divided by its "// &
+                           "ranks. Every memory-heavy step takes what is left after the memory the rank holds "// &
+                           "at that moment: under PROPERTIES the three-center integrals are transformed in "// &
+diff --git a/src/input_cp2k_properties_dft.F b/src/input_cp2k_properties_dft.F
+index 9dd2f4004b..90976d450a 100644
+--- a/src/input_cp2k_properties_dft.F
++++ b/src/input_cp2k_properties_dft.F
+@@ -2503,18 +2503,6 @@ CONTAINS
+       CALL add_eps_filter_keyword(section)
+       CALL add_ri_keywords(section)
+ 
+-      CALL keyword_create(keyword, __LOCATION__, name="MEMORY_PER_PROC", &
+-                          description="Specify the available memory per MPI process (in GB). The "// &
+-                          "default value -1 means that the available memory per MPI process is detected "// &
+-                          "automatically from the free memory of the node divided by the number "// &
+-                          "of MPI processes running on that node; this is the recommended setting. "// &
+-                          "Note: This keyword is not used for GW calculations with RI-RS, "// &
+-                          "where the available memory is always detected automatically.", &
+-                          usage="MEMORY_PER_PROC 16", &
+-                          default_r_val=-1.0_dp)
+-      CALL section_add_keyword(section, keyword)
+-      CALL keyword_release(keyword)
+-
+       CALL keyword_create(keyword, __LOCATION__, name="APPROX_KP_EXTRAPOL", &
+                           description="If true, use only a 4x4 kpoint mesh for frequency "// &
+                           "points $\omega_j, j \ge 2$ (instead of a 4x4 and 6x6 k-point mesh). "// &
+diff --git a/src/mpiwrap/message_passing.F b/src/mpiwrap/message_passing.F
+index 5e32177aec..41d9381792 100644
+--- a/src/mpiwrap/message_passing.F
++++ b/src/mpiwrap/message_passing.F
+@@ -29,7 +29,7 @@ MODULE message_passing
+    USE kinds, ONLY: &
+       dp, int_4, int_4_size, int_8, int_8_size, real_4, real_4_size, real_8, &
+       real_8_size, default_string_length
+-   USE machine, ONLY: m_abort, m_memory, m_memory_details
++   USE machine, ONLY: m_abort, m_memory, m_memory_cgroup, m_memory_details
+    USE mp_perf_env, ONLY: add_perf, add_mp_perf_env, rm_mp_perf_env
+    USE OMP_LIB, ONLY: omp_get_level, omp_get_thread_num, omp_in_parallel
+ #if defined(__MIMIC)
+@@ -2600,11 +2600,14 @@ CONTAINS
+ 
+       END SUBROUTINE mp_comm_split_type
+ ! **************************************************************************************************
+-!> \brief Memory that is currently free on the node, per MPI rank of that node, in GB.
++!> \brief Memory that is currently free for an MPI rank, in GB.
+ !>
+ !>        The operating system reports node-wide memory (/proc/meminfo on Linux), so every rank
+ !>        of a node reads the same figure. It is divided by the number of ranks sharing that node,
+-!>        which are identified by splitting comm with mp_comm_split_type_shared. The result is
++!>        which are identified by splitting comm with mp_comm_split_type_shared. On a node shared
++!>        with other jobs, a batch system grants the job less than the node has, as the memory
++!>        limit of a control group (cgroup); then the memory left below that limit, divided by the
++!>        ranks of the node in that cgroup, is returned if it is smaller. The result is
+ !>        minimized over all ranks of comm, such that every rank ends up with the same, most
+ !>        pessimistic figure.
+ !>
+@@ -2627,9 +2630,13 @@ CONTAINS
+ !>        node: the free memory minimized and the occupied memory maximized over all ranks of comm.
+ !>        Unlike the resident memory of a process, the occupied memory of the node also covers
+ !>        memory that a driver holds (e.g., pinned host memory).
++!>        Where a control group (cgroup) limits the memory of the ranks, e.g. the memory limit of
++!>        a job on a node shared with other jobs, the free memory is at most the memory left below
++!>        that limit and the occupied memory is the one of that cgroup, each divided by the ranks
++!>        of the node in that cgroup.
+ !> \param comm communicator whose ranks share the node(s)
+ !> \param mem_avail_GB free memory per MPI rank in GB (0.0 if not exposed)
+-!> \param mem_node_used_GB occupied memory of the node per MPI rank in GB
++!> \param mem_node_used_GB occupied memory of the node (of the cgroup) per MPI rank in GB
+ ! **************************************************************************************************
+       SUBROUTINE mp_mem_node_per_rank_GB(comm, mem_avail_GB, mem_node_used_GB)
+          CLASS(mp_comm_type), INTENT(IN)                    :: comm
+@@ -2637,10 +2644,14 @@ CONTAINS
+ 
+          CHARACTER(LEN=*), PARAMETER :: routineN = 'mp_mem_node_per_rank_GB'
+ 
+-         INTEGER                                            :: handle, ranks_per_node
+-         INTEGER(KIND=int_8)                                :: mem_buffers, mem_cached, mem_free, &
+-                                                               mem_likely_free, mem_slab, &
+-                                                               mem_sreclaimable, mem_total
++         INTEGER                                            :: handle, ranks_in_cgroup, &
++                                                               ranks_per_node
++         INTEGER(KIND=int_8)                                :: cgroup_id, mem_buffers, mem_cached, &
++                                                               mem_cgroup_left, mem_cgroup_used, &
++                                                               mem_free, mem_likely_free, &
++                                                               mem_slab, mem_sreclaimable, &
++                                                               mem_total
++         INTEGER(KIND=int_8), ALLOCATABLE, DIMENSION(:)     :: cgroup_id_of_rank
+          TYPE(mp_comm_type)                                 :: node_comm
+ 
+          CALL mp_assert_outside_parallel(routineN)
+@@ -2648,7 +2659,6 @@ CONTAINS
+ 
+          CALL node_comm%from_split_type(comm, mp_comm_split_type_shared, key=comm%mepos)
+          ranks_per_node = MAX(node_comm%num_pe, 1)
+-         CALL node_comm%free()
+ 
+          ! m_memory_details assigns all of its (optional) arguments, so all of them must be given
+          CALL m_memory_details(MemTotal=mem_total, MemFree=mem_free, Buffers=mem_buffers, &
+@@ -2657,6 +2667,19 @@ CONTAINS
+          mem_avail_GB = REAL(mem_likely_free, dp)*1.0E-9_dp/REAL(ranks_per_node, dp)
+          mem_node_used_GB = REAL(MAX(mem_total - mem_likely_free, 0_int_8), dp)*1.0E-9_dp/ &
+                             REAL(ranks_per_node, dp)
++
++         ! memory limit of the job on a shared node: the ranks of the node with the same cgroup share it
++         CALL m_memory_cgroup(mem_cgroup_left, mem_cgroup_used, cgroup_id)
++         ALLOCATE (cgroup_id_of_rank(ranks_per_node))
++         CALL node_comm%allgather(cgroup_id, cgroup_id_of_rank)
++         CALL node_comm%free()
++         IF (mem_cgroup_left >= 0) THEN
++            ranks_in_cgroup = COUNT(cgroup_id_of_rank == cgroup_id)
++            mem_avail_GB = MIN(mem_avail_GB, &
++                               REAL(mem_cgroup_left, dp)*1.0E-9_dp/REAL(ranks_in_cgroup, dp))
++            mem_node_used_GB = REAL(mem_cgroup_used, dp)*1.0E-9_dp/REAL(ranks_in_cgroup, dp)
++         END IF
++
+          CALL comm%min(mem_avail_GB)
+          CALL comm%max(mem_node_used_GB)
+ 
+diff --git a/src/post_scf_bandstructure_types.F b/src/post_scf_bandstructure_types.F
+index 8aa53ffaf6..e2342966a6 100644
+--- a/src/post_scf_bandstructure_types.F
++++ b/src/post_scf_bandstructure_types.F
+@@ -299,8 +299,7 @@ MODULE post_scf_bandstructure_types
+       INTEGER                                      :: group_size_tensor = -1, &
+                                                       tensor_group_color = -1, &
+                                                       num_tensor_groups = -1
+-      REAL(KIND=dp)                                :: input_memory_per_proc_GB = -1.0_dp
+-      LOGICAL                                      :: auto_memory_per_proc = .FALSE.
++      REAL(KIND=dp)                                :: memory_per_proc_GB = -1.0_dp
+       TYPE(mp_para_env_type), POINTER              :: para_env => NULL(), &
+                                                       para_env_tensor => NULL()
+       REAL(KIND=dp)                                :: occupation_3c_int = -1.0_dp, &
+diff --git a/tests/QS/regtest-bse/BSE_H2O_PBE_G0W0_bsenv-GW.inp b/tests/QS/regtest-bse/BSE_H2O_PBE_G0W0_bsenv-GW.inp
+index 5e940ce48f..1c4269f488 100644
+--- a/tests/QS/regtest-bse/BSE_H2O_PBE_G0W0_bsenv-GW.inp
++++ b/tests/QS/regtest-bse/BSE_H2O_PBE_G0W0_bsenv-GW.inp
+@@ -45,7 +45,6 @@
+         CUTOFF_RADIUS_RI 20.0
+         EPS_FILTER 1.0E-11
+         FREQ_MAX_FIT 27.211
+-        MEMORY_PER_PROC 2
+         NUM_TIME_FREQ_POINTS 20
+         &PRINT
+           &RESTART OFF
+diff --git a/tests/QS/regtest-bse/TDA_H2O_PBE_G0W0_bsenv-GW_ITERDIAG.inp b/tests/QS/regtest-bse/TDA_H2O_PBE_G0W0_bsenv-GW_ITERDIAG.inp
+index 725d6b3804..52ee2d8932 100644
+--- a/tests/QS/regtest-bse/TDA_H2O_PBE_G0W0_bsenv-GW_ITERDIAG.inp
++++ b/tests/QS/regtest-bse/TDA_H2O_PBE_G0W0_bsenv-GW_ITERDIAG.inp
+@@ -45,7 +45,6 @@
+         CUTOFF_RADIUS_RI 20.0
+         EPS_FILTER 1.0E-11
+         FREQ_MAX_FIT 27.211
+-        MEMORY_PER_PROC 2
+         NUM_TIME_FREQ_POINTS 20
+         &PRINT
+           &RESTART OFF
+diff --git a/tests/QS/regtest-bse/TDA_H2O_PBE_UKS_KS_bsenv-GW.inp b/tests/QS/regtest-bse/TDA_H2O_PBE_UKS_KS_bsenv-GW.inp
+index 7cd8419a52..ba43778e0c 100644
+--- a/tests/QS/regtest-bse/TDA_H2O_PBE_UKS_KS_bsenv-GW.inp
++++ b/tests/QS/regtest-bse/TDA_H2O_PBE_UKS_KS_bsenv-GW.inp
+@@ -46,7 +46,6 @@
+       &GW
+         CUTOFF_RADIUS_RI 20.0
+         FREQ_MAX_FIT 27.211
+-        MEMORY_PER_PROC 2
+         NUM_TIME_FREQ_POINTS 20
+         &PRINT
+           &RESTART OFF

@@ -1,0 +1,7 @@
+[2026-12-08T00:10:39.263] error: Detected 2 oom_kill events in StepId=4705393.1. Some of the step tasks have been OOM Killed.
+srun: error: cn1521: tasks 5,7: Out Of Memory
+srun: Terminating StepId=4705393.1
+[2026-12-08T00:10:40.259] error:  mpi/pmix_v4: _errhandler: cn1521 [0]: pmixp_client_v2.c:225: Error handler invoked: status = -61, source = [slurm.pmix.4705393.1:7]
+[2026-12-08T00:10:40.865] error: *** STEP 4705393.1 ON cn1521 CANCELLED AT 2026-12-08T00:10:40 DUE TO TASK FAILURE ***
+srun: Job step aborted: Waiting up to 32 seconds for job step to finish.
+srun exit code 1

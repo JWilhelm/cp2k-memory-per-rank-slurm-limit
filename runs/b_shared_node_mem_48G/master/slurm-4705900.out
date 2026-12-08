@@ -1,0 +1,2 @@
+CPU_SET_HEX_STR_SIZE: 257, Size of mstr: 257
+cpu-bind=MASK - cn0372, task  0  0 [1178610]: mask |--------|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------||||BBBBBBBB|BBBBBBBB|--------|BBBBBBBB|BBBBBBBB|--------|BBBBBBBB|BBBBBBBB|--------|BBBBBBBB|BBBBBBBB|--------| set
