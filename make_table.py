@@ -5,7 +5,7 @@ import glob, os, re
 CASES = [
     ("a_exclusive_node", "a", "alone on an exclusive node (1.5 TB)", "`--exclusive --mem=0`"),
     ("d_shared_node_no_mem_option", "d", "shared node, no memory option: Slurm grants 3802 MB per core, 243 GB", "64 cores, no `--mem`"),
-    ("e_two_steps_no_memory_option", "e", "two job steps in one job, no memory option", "128 cores, `srun --exact`, no `--mem`"),
+    ("e_two_steps_no_memory_option", "e", "two job steps in one job, no memory option: Slurm grants each step 3802 MB per core, 243 GB", "2 x 64 cores, `srun --exact`, no `--mem`"),
     ("b_shared_node_mem_160G", "b", "shared node, limit 160 GB", "`--mem=160G`"),
     ("b_shared_node_mem_64G", "b", "shared node, limit 64 GB", "`--mem=64G`"),
     ("b_shared_node_mem_48G", "b", "shared node, limit 48 GB", "`--mem=48G`"),
@@ -28,7 +28,7 @@ def read(path):
 rows = []
 for folder, case, text, request in CASES:
     key = folder.split("_")[-1]
-    limit = 243.3 if folder.startswith("d_") else LIMIT_GB.get(key)
+    limit = 243.3 if folder[:2] in ("d_", "e_") else LIMIT_GB.get(key)
     for build in ("master", "fix"):
         base = f"runs/{folder}/{build}"
         steps = sorted(glob.glob(base + "/step_*")) or [base]

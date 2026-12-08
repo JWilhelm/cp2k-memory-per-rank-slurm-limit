@@ -1,0 +1,9 @@
+CPU_SET_HEX_STR_SIZE: 257, Size of mstr: 257
+cpu-bind=MASK - cn1505, task  0  0 [1726562]: mask |BBBB----|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------||||--------|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------|--------| set
+/system.slice/slurmstepd.scope/job_4709266/step_0/user/task_0 memory.max max memory.current 4218880 cpuset.cpus.effective 0-3
+/system.slice/slurmstepd.scope/job_4709266/step_0/user memory.max 15946743808 memory.current 5505024 cpuset.cpus.effective 0-3
+/system.slice/slurmstepd.scope/job_4709266/step_0 memory.max max memory.current 12701696 cpuset.cpus.effective 0-103,120-127,144-151,168-175
+/system.slice/slurmstepd.scope/job_4709266 memory.max 510295801856 memory.current 50450432 cpuset.cpus.effective 0-103,120-127,144-151,168-175
+/system.slice/slurmstepd.scope memory.max max memory.current 167021846528 cpuset.cpus.effective 0-191
+/system.slice memory.max max memory.current 181688967168 cpuset.cpus.effective 0-191
+root cpuset.cpus.effective 0-191

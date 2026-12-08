@@ -1,0 +1,26 @@
+JobId=4709266 JobName=cg_e_fix
+   NumNodes=1 NumCPUs=128 NumTasks=32 CPUs/Task=4 ReqB:S:C:T=0:0:*:*
+   ReqTRES=cpu=128,mem=486656M,node=1,billing=128
+   AllocTRES=cpu=128,mem=486656M,node=1,billing=128
+   MinCPUsNode=4 MinMemoryCPU=3802M MinTmpDiskNode=0
+   OverSubscribe=OK Contiguous=0 Licenses=(null) LicensesAlloc=(null) Network=(null)
+SLURM_CPUS_ON_NODE=128
+SLURM_MEM_PER_CPU=3802
+SLURM_NTASKS=32
+MemTotal:       791034016 kB
+MemAvailable:   715089880 kB
+/system.slice/slurmstepd.scope/job_4709266/step_batch/user/task_0 memory.max max memory.current 9400320
+/system.slice/slurmstepd.scope/job_4709266/step_batch/user memory.max 510295801856 memory.current 10321920
+/system.slice/slurmstepd.scope/job_4709266/step_batch memory.max max memory.current 12439552
+/system.slice/slurmstepd.scope/job_4709266 memory.max 510295801856 memory.current 14491648
+/system.slice/slurmstepd.scope memory.max max memory.current 166986948608
+/system.slice memory.max max memory.current 181657092096
+job memory.peak 254464679936 bytes
+oom_kill 0
+             4709266          RUNNING      0:0              00:08:02 
+       4709266.batch          RUNNING      0:0              00:08:02 
+      4709266.extern          RUNNING      0:0              00:08:02 
+           4709266.0        COMPLETED      0:0      5668K   00:00:00 
+           4709266.1        COMPLETED      0:0      5676K   00:00:00 
+           4709266.2        COMPLETED      0:0   7884764K   00:07:44 
+           4709266.3        COMPLETED      0:0   7891092K   00:07:40 
