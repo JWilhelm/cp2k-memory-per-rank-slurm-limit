@@ -1,0 +1,22 @@
+JobId=4709313 JobName=cg_al_master
+   NumNodes=1 NumCPUs=192 NumTasks=16 CPUs/Task=4 ReqB:S:C:T=0:0:*:*
+   ReqTRES=cpu=64,mem=1516800M,node=1,billing=187
+   AllocTRES=cpu=192,mem=1516800M,node=1,billing=192
+   MinCPUsNode=4 MinMemoryNode=0 MinTmpDiskNode=0
+   OverSubscribe=NO Contiguous=0 Licenses=(null) LicensesAlloc=(null) Network=(null)
+SLURM_CPUS_ON_NODE=192
+SLURM_NTASKS=16
+MemTotal:       1583750488 kB
+MemAvailable:   1547341004 kB
+/system.slice/slurmstepd.scope/job_4709313/step_batch/user/task_0 memory.max max memory.current 11657216
+/system.slice/slurmstepd.scope/job_4709313/step_batch/user memory.max 1590480076800 memory.current 13123584
+/system.slice/slurmstepd.scope/job_4709313/step_batch memory.max max memory.current 15245312
+/system.slice/slurmstepd.scope/job_4709313 memory.max 1590480076800 memory.current 17874944
+/system.slice/slurmstepd.scope memory.max max memory.current 685662208
+/system.slice memory.max max memory.current 13306339328
+job memory.peak 127239368704 bytes
+oom_kill 0
+             4709313          RUNNING      0:0              00:05:47 
+       4709313.batch          RUNNING      0:0              00:05:47 
+      4709313.extern          RUNNING      0:0              00:05:47 
+           4709313.0        COMPLETED      0:0   7898240K   00:05:28 

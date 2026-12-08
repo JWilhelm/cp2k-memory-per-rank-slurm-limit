@@ -39,8 +39,14 @@ limit divided by the 16 ranks; part of it is already occupied when the line is p
 
 | Case | Slurm request | Memory granted per MPI rank (GB) | CP2K | Free memory per MPI rank printed by CP2K (GB) | Result | Folder |
 |---|---|---|---|---|---|---|
-| a: alone on an exclusive node | `--exclusive --mem=0` | whole node | current CP2K master | - | not run yet (job waits in the queue) | [a_exclusive_node/master](runs/a_exclusive_node/master/) |
-| a: alone on an exclusive node | `--exclusive --mem=0` | whole node | with the fix | - | not run yet (job waits in the queue) | [a_exclusive_node/fix](runs/a_exclusive_node/fix/) |
+| a: alone on an exclusive node (1.5 TB) | `--exclusive --mem=0` | whole node | current CP2K master | 98.2 | finished, G0W0+SOC gap 1.978 eV | [a_exclusive_node/master](runs/a_exclusive_node/master/) |
+| a: alone on an exclusive node (1.5 TB) | `--exclusive --mem=0` | whole node | with the fix | 98.5 | finished, G0W0+SOC gap 1.978 eV | [a_exclusive_node/fix](runs/a_exclusive_node/fix/) |
+| d: shared node, no memory option: Slurm grants 3802 MB per core, 243 GB | 64 cores, no `--mem` | 15.2 | current CP2K master | 43.1 | finished, G0W0+SOC gap 1.978 eV | [d_shared_node_no_mem_option/master](runs/d_shared_node_no_mem_option/master/) |
+| d: shared node, no memory option: Slurm grants 3802 MB per core, 243 GB | 64 cores, no `--mem` | 15.2 | with the fix | 15.0 | finished, G0W0+SOC gap 1.978 eV | [d_shared_node_no_mem_option/fix](runs/d_shared_node_no_mem_option/fix/) |
+| e: two job steps in one job, no memory option | 128 cores, `srun --exact`, no `--mem` | see folder | current CP2K master | - | not run yet (job waits in the queue) | [e_two_steps_no_memory_option/master/step_1](runs/e_two_steps_no_memory_option/master/step_1/) |
+| e: two job steps in one job, no memory option | 128 cores, `srun --exact`, no `--mem` | see folder | current CP2K master | - | not run yet (job waits in the queue) | [e_two_steps_no_memory_option/master/step_2](runs/e_two_steps_no_memory_option/master/step_2/) |
+| e: two job steps in one job, no memory option | 128 cores, `srun --exact`, no `--mem` | see folder | with the fix | - | not run yet (job waits in the queue) | [e_two_steps_no_memory_option/fix/step_1](runs/e_two_steps_no_memory_option/fix/step_1/) |
+| e: two job steps in one job, no memory option | 128 cores, `srun --exact`, no `--mem` | see folder | with the fix | - | not run yet (job waits in the queue) | [e_two_steps_no_memory_option/fix/step_2](runs/e_two_steps_no_memory_option/fix/step_2/) |
 | b: shared node, limit 160 GB | `--mem=160G` | 10.0 | current CP2K master | 41.3 | finished, G0W0+SOC gap 1.978 eV | [b_shared_node_mem_160G/master](runs/b_shared_node_mem_160G/master/) |
 | b: shared node, limit 160 GB | `--mem=160G` | 10.0 | with the fix | 9.8 | finished, G0W0+SOC gap 1.978 eV | [b_shared_node_mem_160G/fix](runs/b_shared_node_mem_160G/fix/) |
 | b: shared node, limit 64 GB | `--mem=64G` | 4.0 | current CP2K master | 43.6 | killed by Slurm (out of memory) | [b_shared_node_mem_64G/master](runs/b_shared_node_mem_64G/master/) |

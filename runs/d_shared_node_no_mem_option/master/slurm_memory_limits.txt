@@ -1,0 +1,23 @@
+JobId=4709249 JobName=cg_d_master
+   NumNodes=1 NumCPUs=64 NumTasks=16 CPUs/Task=4 ReqB:S:C:T=0:0:*:*
+   ReqTRES=cpu=64,mem=243328M,node=1,billing=64
+   AllocTRES=cpu=64,mem=243328M,node=1,billing=64
+   MinCPUsNode=4 MinMemoryCPU=3802M MinTmpDiskNode=0
+   OverSubscribe=OK Contiguous=0 Licenses=(null) LicensesAlloc=(null) Network=(null)
+SLURM_CPUS_ON_NODE=64
+SLURM_MEM_PER_CPU=3802
+SLURM_NTASKS=16
+MemTotal:       791033996 kB
+MemAvailable:   688040160 kB
+/system.slice/slurmstepd.scope/job_4709249/step_batch/user/task_0 memory.max max memory.current 8355840
+/system.slice/slurmstepd.scope/job_4709249/step_batch/user memory.max 255147900928 memory.current 9506816
+/system.slice/slurmstepd.scope/job_4709249/step_batch memory.max max memory.current 11382784
+/system.slice/slurmstepd.scope/job_4709249 memory.max 255147900928 memory.current 13914112
+/system.slice/slurmstepd.scope memory.max max memory.current 88297783296
+/system.slice memory.max max memory.current 102086299648
+job memory.peak 127220178944 bytes
+oom_kill 0
+             4709249          RUNNING      0:0              00:07:22 
+       4709249.batch          RUNNING      0:0              00:07:22 
+      4709249.extern          RUNNING      0:0              00:07:22 
+           4709249.0        COMPLETED      0:0   7876500K   00:07:05 
