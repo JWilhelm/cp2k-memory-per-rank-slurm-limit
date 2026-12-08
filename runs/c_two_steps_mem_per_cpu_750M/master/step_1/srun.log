@@ -1,0 +1,7 @@
+[2026-12-08T03:57:49.691] error: Detected 1 oom_kill event in StepId=4705902.1. Some of the step tasks have been OOM Killed.
+[cn0318:500778:0:500778]      cma_ep.c:85   process_vm_readv(pid=500776 {0x1479b4b29010,524288}-->{0x14870d02e890,524288}) returned -1: No such process
+[cn0318:500786:0:500786]      cma_ep.c:85   process_vm_readv(pid=500784 {0x147308558010,524288}-->{0x151efc943890,524288}) returned -1: No such process
+srun: error: cn0318: tasks 0,6: Out Of Memory
+srun: Terminating StepId=4705902.1
+[2026-12-08T03:57:49.801] error: *** STEP 4705902.1 ON cn0318 CANCELLED AT 2026-12-08T03:57:49 DUE TO TASK FAILURE ***
+srun exit code 1
